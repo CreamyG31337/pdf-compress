@@ -166,3 +166,7 @@ Not applied by default — use if you need maximum crispness on fine line art.
 ## Tests
 
 `tests/test_compress_pdf.py` builds small PDFs and checks that photo-like images are recompressed to JPEG, that an image is never replaced by a bigger one, and which image modes can be JPEG-encoded. Run with `python -m pytest` (needs pytest and pymupdf).
+
+## License
+
+MIT. See [LICENSE](LICENSE).
