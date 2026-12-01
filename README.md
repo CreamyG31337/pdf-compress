@@ -7,6 +7,10 @@ compressed images (common when exporting from Bluebeam, Revit, etc.).
 Default quality is **90** — visually lossless for most engineering documents,
 but reduces a typical 30 MB file to ~6 MB.
 
+![Zoomed comparison of original PDF vs aggressive 4:2:0 compression vs pdf-compress q90 4:4:4](docs/compression_comparison.png)
+
+*200% zoom on a synthetic cut/fill map embedded in a PDF: typical aggressive compression (4:2:0 chroma subsampling) leaves ringing halos and shifts red/blue callout text muddy, while `pdf-compress` (q90, 4:4:4 chroma) cuts file size by >70% while keeping fine text and colored callouts sharp.*
+
 ## Why use this instead of Bluebeam's image compression?
 
 Some Bluebeam compression workflows make PDF files smaller by applying
