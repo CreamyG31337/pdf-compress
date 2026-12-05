@@ -170,6 +170,44 @@ def compress_pdf(input_path: Path, output_path: Path, quality: int, verbose: boo
     return original_size, new_size
 
 
+def rasterize_pdf(input_path: Path, output_path: Path, dpi: int, quality: int, verbose: bool) -> tuple[int, int]:
+    """
+    Rasterize every page of a PDF at `dpi` and JPEG-compress each page (4:4:4 chroma).
+    Useful for bloated vector-only PDFs (e.g. CAD exports) that have no embedded images.
+    Returns (original_size, new_size) in bytes.
+    """
+    try:
+        import pymupdf
+    except ImportError as exc:
+        raise RuntimeError("--rasterize requires pymupdf (pip install pymupdf)") from exc
+
+    original_size = input_path.stat().st_size
+    tmp_out = output_path.with_suffix(output_path.suffix + ".tmp") if output_path.resolve() == input_path.resolve() else output_path
+
+    src = pymupdf.open(input_path)
+    dst = pymupdf.open()
+    try:
+        for page_num, page in enumerate(src, 1):
+            pix = page.get_pixmap(dpi=dpi, alpha=False)
+            img = Image.frombytes("RGB", (pix.width, pix.height), pix.samples)
+            jpeg_bytes = encode_jpeg(img, quality)
+            if jpeg_bytes is None:
+                raise RuntimeError(f"Failed to JPEG-encode page {page_num}")
+            new_page = dst.new_page(width=page.rect.width, height=page.rect.height)
+            new_page.insert_image(new_page.rect, stream=jpeg_bytes)
+            if verbose:
+                print(f"  p{page_num}: {pix.width}x{pix.height} @ {dpi} DPI -> {len(jpeg_bytes)/1024:.0f} KB")
+        dst.save(tmp_out, deflate=True)
+    finally:
+        src.close()
+        dst.close()
+
+    if tmp_out != output_path:
+        tmp_out.replace(output_path)
+
+    return original_size, output_path.stat().st_size
+
+
 def main():
     parser = argparse.ArgumentParser(
         description="Compress images in PDF files using JPEG compression."
@@ -188,11 +226,19 @@ def main():
         help="Suffix for output files in batch mode (default: _compressed). "
              "Use '' to overwrite originals."
     )
+    parser.add_argument(
+        "--rasterize", type=int, default=0, metavar="DPI",
+        help="Rasterize all pages at this DPI before JPEG compression (for bloated vector-only PDFs; "
+             "e.g. 200 or 250). Requires pymupdf."
+    )
     parser.add_argument("-v", "--verbose", action="store_true")
     args = parser.parse_args()
 
     if not 1 <= args.quality <= 95:
         print("Error: quality must be between 1 and 95", file=sys.stderr)
+        sys.exit(1)
+    if args.rasterize < 0 or (args.rasterize > 0 and not 36 <= args.rasterize <= 600):
+        print("Error: --rasterize DPI must be between 36 and 600", file=sys.stderr)
         sys.exit(1)
 
     inputs = [Path(p) for p in args.inputs]
@@ -216,9 +262,13 @@ def main():
         else:
             output_path = input_path.with_stem(input_path.stem + args.suffix)
 
-        print(f"{input_path.name} -> {output_path.name} (quality={args.quality})")
+        mode = f"rasterize={args.rasterize}dpi, quality={args.quality}" if args.rasterize else f"quality={args.quality}"
+        print(f"{input_path.name} -> {output_path.name} ({mode})")
         try:
-            orig, new = compress_pdf(input_path, output_path, args.quality, args.verbose)
+            if args.rasterize:
+                orig, new = rasterize_pdf(input_path, output_path, args.rasterize, args.quality, args.verbose)
+            else:
+                orig, new = compress_pdf(input_path, output_path, args.quality, args.verbose)
             saved = orig - new
             pct = (saved / orig * 100) if orig else 0
             sign = "-" if saved >= 0 else "+"

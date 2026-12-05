@@ -74,3 +74,25 @@ def test_encode_jpeg_modes():
     for mode in ("RGB", "L", "CMYK", "I;16"):
         data = cp.encode_jpeg(Image.new(mode, (8, 8)), 80)
         assert data[:2] == b"\xff\xd8", mode
+
+
+def test_rasterize_vector_only_pdf(tmp_path):
+    src, dst = tmp_path / "vec.pdf", tmp_path / "out.pdf"
+    doc = pymupdf.open()
+    page = doc.new_page(width=400, height=300)
+    shape = page.new_shape()
+    for i in range(0, 400, 2):
+        shape.draw_line((i, 0), (400 - i, 300))
+    shape.finish(color=(0.2, 0.3, 0.7), width=0.5)
+    shape.commit()
+    doc.save(src, deflate=False)
+    doc.close()
+
+    before, after = cp.rasterize_pdf(src, dst, dpi=100, quality=80, verbose=False)
+    assert before > 0 and after > 0
+    assert image_filters(dst) == ["/DCTDecode"]
+    out_doc = pymupdf.open(dst)
+    assert len(out_doc) == 1
+    assert out_doc[0].rect.width == pytest.approx(400)
+    assert out_doc[0].rect.height == pytest.approx(300)
+    out_doc.close()
