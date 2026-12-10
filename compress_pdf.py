@@ -100,6 +100,10 @@ def compress_pdf(input_path: Path, output_path: Path, quality: int, verbose: boo
                         print(f"  {label}: could not decode, skipping")
                     skipped += 1
                     return
+                # Transparency lives in a separate /SMask image (kept as is); pikepdf merges it into RGBA when
+                # decoding, so recompress only the colour channels of this image.
+                if "/SMask" in xobj and img.mode in ("RGBA", "LA"):
+                    img = img.convert("RGB" if img.mode == "RGBA" else "L")
 
                 compressed = encode_jpeg(img, quality)
                 if compressed is None:
